@@ -1,8 +1,10 @@
 use crate::config::Theme;
 use crate::widgets::custome_tab::CustomeTabs;
 use crate::widgets::delete_popup::DeletePopup;
+use crate::widgets::error::render_error;
 use crate::widgets::file_picker::FilePicker;
 use crate::widgets::files_table::FilesTable;
+use crate::widgets::loading::render_loading;
 use crate::widgets::magnet::Magnet;
 use crate::widgets::peers_table::PeersTable;
 use crate::widgets::torrent_actions::TorrentActions;
@@ -10,6 +12,9 @@ use crate::widgets::torrent_adder::TorrentAdder;
 use crate::widgets::torrent_details::Details;
 use crate::widgets::torrent_table::TorrentTable;
 
+use client_core::Status;
+use client_core::Torrent;
+use client_core::TorrentClient;
 use color_eyre::Result;
 use crossterm::event;
 use crossterm::event::Event;
@@ -32,11 +37,6 @@ use std::fmt;
 use std::str::FromStr;
 use std::sync::Arc;
 use std::time::Duration;
-use tokio::sync::Mutex;
-use transmission_rpc::types::Id;
-use transmission_rpc::types::Torrent;
-use transmission_rpc::types::TorrentAction;
-use transmission_rpc::types::TorrentStatus;
 
 #[derive(Copy, Clone, PartialEq, Eq)]
 enum Pane {
@@ -117,36 +117,49 @@ pub enum PopUp {
     AddMagnet(Magnet),
 }
 
-pub struct BottomPane {
-    pub details_block: Details,
-    pub peers_table: PeersTable,
-    pub files_table: FilesTable,
+pub enum BottomPane {
+    DetailsBlock(Details),
+    PeersTable(PeersTable),
+    FilesTable(FilesTable),
+}
+
+pub enum LoadState {
+    Loading,
+    Error,
+    Ready,
 }
 
 pub struct App {
     running: bool,
-    client: Arc<Mutex<transmission_rpc::TransClient>>,
-    all_torrents: Arc<Mutex<Vec<Torrent>>>,
+
+    client: Arc<dyn TorrentClient>,
+
+    active_pane: Pane,
+
     top_tab: CustomeTabs,
     top_table: TorrentTable,
+    top_table_state: LoadState,
+
     bottom_tab: CustomeTabs,
     bottom_pane: BottomPane,
-    active_pane: Pane,
+    bottom_pane_state: LoadState,
+
     popup: Option<PopUp>,
+
     file_picker: FilePicker,
+
     theme: Theme,
 }
 
 impl App {
-    pub fn new(
-        client: Arc<Mutex<transmission_rpc::TransClient>>,
-        all_torrents: Arc<Mutex<Vec<Torrent>>>,
-        theme: Theme,
-    ) -> Self {
+    pub fn new(client: Arc<dyn TorrentClient>, theme: Theme) -> Self {
         App {
+            running: true,
+
             client,
-            all_torrents,
-            theme,
+
+            active_pane: Pane::Top,
+
             top_tab: CustomeTabs::new(
                 vec![
                     TopTab::All.to_string(),
@@ -156,6 +169,9 @@ impl App {
                 ],
                 true,
             ),
+            top_table: TorrentTable::new(),
+            top_table_state: LoadState::Loading,
+
             bottom_tab: CustomeTabs::new(
                 vec![
                     BottomTab::Details.to_string(),
@@ -164,20 +180,14 @@ impl App {
                 ],
                 false,
             ),
-            top_table: TorrentTable {
-                torrents: vec![],
-                state: TableState::default(),
-                scrollbar_state: ScrollbarState::default(),
-            },
-            bottom_pane: BottomPane {
-                details_block: Details::new(),
-                files_table: FilesTable::new(),
-                peers_table: PeersTable::new(),
-            },
-            file_picker: FilePicker::new(home_dir().unwrap().to_str().unwrap().to_string(), false),
-            active_pane: Pane::Top,
+            bottom_pane: BottomPane::DetailsBlock(Details::new(None)),
+            bottom_pane_state: LoadState::Loading,
+
             popup: None,
-            running: true,
+
+            file_picker: FilePicker::new(home_dir().unwrap().to_str().unwrap().to_string(), false),
+
+            theme,
         }
     }
 
@@ -207,25 +217,21 @@ impl App {
             .split(frame.area());
 
         self.top_tab.render(frame, chunks[0], &self.theme);
-        self.top_table.render(frame, chunks[1], &self.theme);
-        self.bottom_tab.render(frame, chunks[2], &self.theme);
+        match &self.top_table_state {
+            LoadState::Loading => render_loading(frame, chunks[1], &self.theme),
+            LoadState::Error => render_error(frame, chunks[1], "", &self.theme),
+            LoadState::Ready => self.top_table.render(frame, chunks[1], &self.theme),
+        }
 
-        match self.bottom_tab.selected_tab().parse().unwrap() {
-            BottomTab::Details => {
-                self.bottom_pane
-                    .details_block
-                    .render(frame, chunks[3], &self.theme)
-            }
-            BottomTab::Peers => {
-                self.bottom_pane
-                    .peers_table
-                    .render(frame, chunks[3], &self.theme);
-            }
-            BottomTab::Files => {
-                self.bottom_pane
-                    .files_table
-                    .render(frame, chunks[3], &self.theme);
-            }
+        self.bottom_tab.render(frame, chunks[2], &self.theme);
+        match &self.bottom_pane_state {
+            LoadState::Loading => render_loading(frame, chunks[3], &self.theme),
+            LoadState::Error => render_error(frame, chunks[3], "", &self.theme),
+            LoadState::Ready => match &mut self.bottom_pane {
+                BottomPane::DetailsBlock(d) => d.render(frame, chunks[3], &self.theme),
+                BottomPane::PeersTable(p) => p.render(frame, chunks[3], &self.theme),
+                BottomPane::FilesTable(f) => f.render(frame, chunks[3], &self.theme),
+            },
         }
 
         if self.popup.is_none() {
@@ -495,22 +501,22 @@ impl App {
     }
 
     async fn filter_torrents(&mut self) {
-        let all_torrents = self.all_torrents.lock().await;
+        let all_torrents: &Vec<Torrent> = self.all_torrents.as_ref();
         let filtered_torrents: Vec<_> = match self.top_tab.selected_tab().parse().unwrap() {
             TopTab::All => all_torrents.clone(),
             TopTab::Completed => all_torrents
                 .iter()
-                .filter(|t| t.percent_done == Some(1.0))
+                .filter(|t| t.progress == 1.0)
                 .cloned()
                 .collect(),
             TopTab::Downloading => all_torrents
                 .iter()
-                .filter(|t| matches!(t.status, Some(TorrentStatus::Downloading)))
+                .filter(|t| matches!(t.status, Status::Downloading))
                 .cloned()
                 .collect(),
             TopTab::Seeding => all_torrents
                 .iter()
-                .filter(|t| matches!(t.status, Some(TorrentStatus::Seeding)))
+                .filter(|t| matches!(t.status, Status::Seeding))
                 .cloned()
                 .collect(),
         };
@@ -564,18 +570,20 @@ impl App {
         }
     }
 
-    async fn resume(&mut self, id: Id) {
-        let mut client = self.client.lock().await;
-        let _ = client.torrent_action(TorrentAction::Start, vec![id]).await;
+    async fn resume(&mut self, info_hash: &str) {
+        self.client.resume_torrent(info_hash).await;
+        // let mut client = self.client;
+        // let _ = client.torrent_action(TorrentAction::Start, vec![id]).await;
     }
-    async fn pause(&mut self, id: Id) {
-        let mut client = self.client.lock().await;
-        let _ = client.torrent_action(TorrentAction::Stop, vec![id]).await;
+    async fn pause(&mut self, info_hash: &str) {
+        self.client.pause_torrent(info_hash).await;
+        // let mut client = self.client.lock().await;
+        // let _ = client.torrent_action(TorrentAction::Stop, vec![id]).await;
     }
 
-    async fn delete_torrent(&mut self, id: Id, with_data: bool) {
-        let mut client = self.client.lock().await;
-        let _ = client.torrent_remove(vec![id], with_data).await;
+    async fn delete_torrent(&mut self, info_hash: &str, with_data: bool) {
+        self.client.delete_torrent(info_hash, with_data).await;
+        // let mut client = self.client.lock().await;
+        // let _ = client.torrent_remove(vec![id], with_data).await;
     }
 }
-

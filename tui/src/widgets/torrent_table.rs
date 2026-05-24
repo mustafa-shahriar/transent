@@ -1,3 +1,4 @@
+use client_core::Torrent;
 use ratatui::Frame;
 use ratatui::layout::Constraint;
 use ratatui::layout::Direction;
@@ -13,7 +14,6 @@ use ratatui::widgets::ScrollbarOrientation;
 use ratatui::widgets::ScrollbarState;
 use ratatui::widgets::Table;
 use ratatui::widgets::TableState;
-use transmission_rpc::types::Torrent;
 
 use crate::config::Theme;
 use crate::util::readabl_eta;
@@ -27,6 +27,14 @@ pub struct TorrentTable {
 }
 
 impl TorrentTable {
+    pub fn new() -> Self {
+        Self {
+            torrents: vec![],
+            state: TableState::default(),
+            scrollbar_state: ScrollbarState::default(),
+        }
+    }
+
     pub fn select_next(&mut self) {
         match self.state.selected() {
             Some(n) if n >= self.torrents.len() - 1 => self.state.select(Some(0)),

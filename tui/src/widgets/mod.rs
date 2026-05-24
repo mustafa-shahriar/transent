@@ -1,8 +1,10 @@
 pub mod custome_tab;
 pub mod delete_popup;
+pub mod error;
 pub mod file_picker;
 pub mod files_table;
 pub mod input;
+pub mod loading;
 pub mod magnet;
 pub mod peers_table;
 pub mod torrent_actions;

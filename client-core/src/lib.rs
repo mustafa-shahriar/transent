@@ -97,7 +97,7 @@ pub trait TorrentClient: Send + Sync {
     async fn get_torrent_details(&self, info_hash: &str) -> Result<TorrentDetails, ClientError>;
     async fn get_torrent_peers(&self, info_hash: &str) -> Result<Vec<Peer>, ClientError>;
     async fn get_torrent_files(&self, info_hash: &str) -> Result<Vec<File>, ClientError>;
-    async fn remove_torrent(&self, info_hash: &str, with_data: bool) -> Result<(), ClientError>;
+    async fn delete_torrent(&self, info_hash: &str, with_data: bool) -> Result<(), ClientError>;
     async fn pause_torrent(&self, info_hash: &str) -> Result<(), ClientError>;
     async fn resume_torrent(&self, info_hash: &str) -> Result<(), ClientError>;
     async fn set_file_priority(

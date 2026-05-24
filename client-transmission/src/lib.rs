@@ -291,7 +291,7 @@ impl TorrentClient for TransmissionClient {
         Ok(result)
     }
 
-    async fn remove_torrent(&self, info_hash: &str, with_data: bool) -> Result<(), ClientError> {
+    async fn delete_torrent(&self, info_hash: &str, with_data: bool) -> Result<(), ClientError> {
         self.call(
             "torrent_remove",
             serde_json::json!({

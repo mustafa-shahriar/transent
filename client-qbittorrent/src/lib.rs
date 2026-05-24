@@ -269,7 +269,7 @@ impl TorrentClient for QBittorrentClient {
         Ok(files)
     }
 
-    async fn remove_torrent(&self, info_hash: &str, with_data: bool) -> Result<(), ClientError> {
+    async fn delete_torrent(&self, info_hash: &str, with_data: bool) -> Result<(), ClientError> {
         let delete_files = if with_data { "true" } else { "false" };
         self.post_form(
             "torrents/delete",

@@ -1,3 +1,5 @@
+use client_core::File;
+use client_core::Priority;
 use crossterm::event::{KeyCode, KeyEvent};
 use ratatui::Frame;
 use ratatui::layout::Constraint;
@@ -7,8 +9,6 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::Block;
 use ratatui::widgets::Padding;
 use ratatui::widgets::{Cell, Row, Table, TableState};
-use transmission_rpc::types::TorrentSetArgs;
-use transmission_rpc::types::{File, Priority};
 
 use crate::config::Theme;
 use crate::util::readable_size;
@@ -24,8 +24,6 @@ const WIDTHS: [Constraint; 5] = [
 
 pub struct FilesTable {
     pub files: Vec<File>,
-    pub priorities: Vec<Priority>,
-    pub wanted: Vec<bool>,
     state: TableState,
 }
 
@@ -33,8 +31,6 @@ impl FilesTable {
     pub fn new() -> Self {
         Self {
             files: vec![],
-            priorities: vec![],
-            wanted: vec![],
             state: TableState::default(),
         }
     }
@@ -69,26 +65,20 @@ impl FilesTable {
 
     // ── Actions ───────────────────────────────────────────────────────────────
 
-    pub fn toggle_wanted(&mut self) -> Option<TorrentSetArgs> {
+    pub fn toggle_wanted(&mut self) -> Option<(usize, bool)> {
         if let Some(i) = self.state.selected()
-            && let Some(w) = self.wanted.get(i)
+            && let Some(f) = self.files.get(i)
         {
-            let tsa = TorrentSetArgs::new();
-            if *w {
-                return Some(tsa.files_unwanted(vec![i]));
-            } else {
-                return Some(tsa.files_wanted(vec![i]));
-            }
+            return Some((i, f.is_selected));
         }
         None
     }
 
-    pub fn cycle_priority(&mut self) -> Option<TorrentSetArgs> {
+    pub fn cycle_priority(&mut self) -> Option<(usize, Priority)> {
         if let Some(i) = self.state.selected()
-            && let Some(p) = self.priorities.get_mut(i)
+            && let Some(f) = self.files.get_mut(i)
         {
-            let tsa = TorrentSetArgs::new();
-            let tsa = match p {
+            let tsa = match f.priority {
                 Priority::Low => tsa.priority_normal(vec![i]),
                 Priority::Normal => tsa.priority_high(vec![i]),
                 Priority::High => tsa.priority_low(vec![i]),

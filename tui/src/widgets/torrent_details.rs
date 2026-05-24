@@ -1,3 +1,4 @@
+use client_core::TorrentDetails;
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
 use ratatui::style::{Modifier, Style};
@@ -9,12 +10,12 @@ use crate::config::Theme;
 use crate::util::{readabl_eta, readable_size, readable_time, readble_speed, status_to_string};
 
 pub struct Details {
-    pub torrent: Option<Torrent>,
+    pub torrent: Option<TorrentDetails>,
 }
 
 impl Details {
-    pub fn new() -> Self {
-        Self { torrent: None }
+    pub fn new(torrent: Option<TorrentDetails>) -> Self {
+        Self { torrent }
     }
 
     pub fn render(&self, frame: &mut Frame, area: Rect, theme: &Theme) {

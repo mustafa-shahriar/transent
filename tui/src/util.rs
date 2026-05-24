@@ -11,8 +11,6 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::Mutex;
-use transmission_rpc::TransClient;
-use transmission_rpc::types::TorrentStatus;
 use url::Url;
 
 use crate::config::RpcConfig;
