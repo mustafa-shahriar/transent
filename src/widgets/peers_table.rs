@@ -13,6 +13,34 @@ use transmission_rpc::types::Peer;
 use crate::config::Theme;
 use crate::util::readble_speed;
 
+#[derive(Copy, Clone, PartialEq, Eq)]
+enum Column {
+    Address,
+    Client,
+    Download,
+    Upload,
+}
+
+impl Column {
+    fn header(self) -> &'static str {
+        match self {
+            Column::Address => "Address",
+            Column::Client => "Client",
+            Column::Download => "Download Speed",
+            Column::Upload => "Upload Speed",
+        }
+    }
+
+    fn width(self) -> Constraint {
+        match self {
+            Column::Address => Constraint::Fill(1),
+            Column::Client => Constraint::Fill(1),
+            Column::Download => Constraint::Length(14),
+            Column::Upload => Constraint::Length(12),
+        }
+    }
+}
+
 pub struct PeersTable {
     pub peers: Vec<Peer>,
     state: TableState,
@@ -26,28 +54,45 @@ impl PeersTable {
         }
     }
 
+    fn columns_for_width(width: u16) -> Vec<Column> {
+        let width = width.saturating_sub(2);
+        if width >= 68 {
+            vec![
+                Column::Address,
+                Column::Client,
+                Column::Download,
+                Column::Upload,
+            ]
+        } else if width >= 48 {
+            vec![Column::Address, Column::Client, Column::Download]
+        } else if width >= 32 {
+            vec![Column::Address, Column::Download]
+        } else {
+            vec![Column::Address]
+        }
+    }
+
     pub fn render(&mut self, frame: &mut Frame, area: Rect, theme: &Theme) {
-        let header = Row::new(["Adress", "Client", "Download Speed", "Upload Speed"])
-            .style(Style::new().bold());
+        let columns = Self::columns_for_width(area.width);
+        let header = Row::new(columns.iter().map(|c| c.header())).style(Style::new().bold());
 
         let rows: Vec<Row> = self
             .peers
             .iter()
             .map(|peer| {
-                Row::new([
-                    peer.address.to_string().clone(),
-                    peer.client_name.clone(),
-                    readble_speed((peer.rate_to_client) as i64),
-                    readble_speed((peer.rate_to_peer) as i64),
-                ])
+                let cells: Vec<String> = columns
+                    .iter()
+                    .map(|column| match column {
+                        Column::Address => peer.address.to_string(),
+                        Column::Client => peer.client_name.clone(),
+                        Column::Download => readble_speed(peer.rate_to_client as i64),
+                        Column::Upload => readble_speed(peer.rate_to_peer as i64),
+                    })
+                    .collect();
+                Row::new(cells)
             })
             .collect();
-        let widths = [
-            Constraint::Percentage(30),
-            Constraint::Percentage(40),
-            Constraint::Percentage(15),
-            Constraint::Percentage(15),
-        ];
+        let widths: Vec<Constraint> = columns.iter().map(|c| c.width()).collect();
 
         let block = Block::default().padding(Padding::new(1, 1, 0, 0));
         let table = Table::new(rows, widths)

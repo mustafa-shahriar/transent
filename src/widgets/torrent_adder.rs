@@ -1,6 +1,6 @@
 use crate::{
     config::Theme,
-    util::{centered_rect, readable_size},
+    util::{centered_rect_bounded, readable_size},
 };
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use lava_torrent::torrent::v1::Torrent;
@@ -201,7 +201,7 @@ impl TorrentAdder {
     }
 
     pub fn render(&mut self, frame: &mut Frame, theme: &Theme) {
-        let area = centered_rect(80, 66, frame.area());
+        let area = centered_rect_bounded(80, 66, 56, 10, frame.area());
         frame.render_widget(Clear, area);
 
         // ── outer layout: title block + table + footer ──────────────────────
@@ -326,14 +326,18 @@ impl TorrentAdder {
             .borders(Borders::ALL)
             .style(Style::default().fg(Theme::color(&theme.general.foreground)));
 
-        let hints = Line::from(vec![
-            Span::raw(" [↑↓ navigate]  "),
-            Span::raw("[Space select]  "),
-            Span::raw("[p priority]  "),
-            Span::raw("[a select all]  "),
-            Span::raw("[Enter confirm]  "),
-            Span::raw("[Esc cancel] "),
-        ]);
+        let hints = if area.width >= 105 {
+            Line::from(vec![
+                Span::raw(" [↑↓ navigate]  "),
+                Span::raw("[Space select]  "),
+                Span::raw("[p priority]  "),
+                Span::raw("[a select all]  "),
+                Span::raw("[Enter confirm]  "),
+                Span::raw("[Esc cancel] "),
+            ])
+        } else {
+            Line::from("[↑↓] [Space] [p] [a] [Enter] [Esc]")
+        };
 
         let footer = ratatui::widgets::Paragraph::new(hints)
             .block(footer_block)

@@ -13,14 +13,28 @@ use transmission_rpc::types::{File, Priority};
 use crate::config::Theme;
 use crate::util::readable_size;
 
-const BAR_WIDTH: usize = 20;
-const WIDTHS: [Constraint; 5] = [
-    Constraint::Length(3),                // 0 checkbox
-    Constraint::Percentage(50),           // 1 name
-    Constraint::Length(10),               // 2 size
-    Constraint::Length(BAR_WIDTH as u16), // 3 progress bar
-    Constraint::Percentage(15),           // 4 priority
-];
+const MAX_BAR_WIDTH: usize = 20;
+
+#[derive(Copy, Clone, PartialEq, Eq)]
+enum Column {
+    Checkbox,
+    Name,
+    Size,
+    Progress,
+    Priority,
+}
+
+impl Column {
+    fn header(self) -> &'static str {
+        match self {
+            Column::Checkbox => "  ",
+            Column::Name => "Name",
+            Column::Size => "Size",
+            Column::Progress => "Progress",
+            Column::Priority => "Priority",
+        }
+    }
+}
 
 pub struct FilesTable {
     pub files: Vec<File>,
@@ -42,6 +56,9 @@ impl FilesTable {
     // ── Navigation ────────────────────────────────────────────────────────────
 
     pub fn select_next(&mut self) {
+        if self.files.is_empty() {
+            return;
+        }
         match self.state.selected() {
             Some(n) if n >= self.files.len() - 1 => self.state.select(Some(0)),
             _ => self.state.select_next(),
@@ -49,6 +66,9 @@ impl FilesTable {
     }
 
     pub fn select_prev(&mut self) {
+        if self.files.is_empty() {
+            return;
+        }
         match self.state.selected() {
             Some(0) => self.state.select(Some(self.files.len() - 1)),
             _ => self.state.select_previous(),
@@ -126,9 +146,43 @@ impl FilesTable {
 
     // ── Render ────────────────────────────────────────────────────────────────
 
+    /// Returns the columns that fit into `width` and the width of the progress bar.
+    fn columns_for_width(width: u16) -> (Vec<Column>, usize) {
+        let inner = width.saturating_sub(2);
+        if inner >= 61 {
+            (
+                vec![
+                    Column::Checkbox,
+                    Column::Name,
+                    Column::Size,
+                    Column::Progress,
+                    Column::Priority,
+                ],
+                MAX_BAR_WIDTH,
+            )
+        } else if inner >= 34 {
+            let bar_width = (inner as usize).saturating_sub(29).clamp(8, MAX_BAR_WIDTH);
+            (
+                vec![
+                    Column::Checkbox,
+                    Column::Name,
+                    Column::Size,
+                    Column::Progress,
+                ],
+                bar_width,
+            )
+        } else if inner >= 26 {
+            (vec![Column::Checkbox, Column::Name, Column::Size], 0)
+        } else if inner >= 10 {
+            (vec![Column::Checkbox, Column::Name], 0)
+        } else {
+            (vec![Column::Name], 0)
+        }
+    }
+
     pub fn render(&mut self, frame: &mut Frame, area: Rect, theme: &Theme) {
-        let header =
-            Row::new(["  ", "Name", "Size", "Progress", "Priority"]).style(Style::new().bold());
+        let (columns, bar_width) = Self::columns_for_width(area.width);
+        let header = Row::new(columns.iter().map(|c| c.header())).style(Style::new().bold());
         let selected_bg = Theme::color(&theme.table.row_highlight_bg);
         let selected_fg = Theme::color(&theme.table.row_highlight_fg);
         let selected = self.state.selected();
@@ -150,33 +204,40 @@ impl FilesTable {
                         Priority::High => "High",
                     })
                     .unwrap_or("N/A");
+                let name = file
+                    .name
+                    .split_terminator('/')
+                    .next_back()
+                    .unwrap_or(&file.name)
+                    .to_string();
 
-                let progress_cell = Cell::from(progress_bar(
-                    file.bytes_completed as u64,
-                    file.length as u64,
-                    Theme::color(&theme.progress_bar.filled),
-                    Theme::color(&theme.progress_bar.empty),
-                ));
+                let cells: Vec<Cell> = columns
+                    .iter()
+                    .map(|column| {
+                        let cell = match column {
+                            Column::Checkbox => Cell::from(checkbox),
+                            Column::Name => Cell::from(name.clone()),
+                            Column::Size => Cell::from(size.clone()),
+                            Column::Progress => Cell::from(progress_bar(
+                                file.bytes_completed as u64,
+                                file.length as u64,
+                                bar_width,
+                                Theme::color(&theme.progress_bar.filled),
+                                Theme::color(&theme.progress_bar.empty),
+                            )),
+                            Column::Priority => Cell::from(priority),
+                        };
 
-                let name: Vec<&str> = file.name.split_terminator('/').collect();
-                let name = name.last().unwrap().to_string();
+                        // The progress bar carries its own background colors.
+                        match column {
+                            Column::Progress => cell,
+                            _ if selected == Some(i) => cell.bg(selected_bg).fg(selected_fg),
+                            _ => cell,
+                        }
+                    })
+                    .collect();
 
-                let row = match selected {
-                    Some(n) if n == i => Row::new([
-                        Cell::from(checkbox).bg(selected_bg).fg(selected_fg),
-                        Cell::from(name).bg(selected_bg).fg(selected_fg),
-                        Cell::from(size).bg(selected_bg).fg(selected_fg),
-                        progress_cell,
-                        Cell::from(priority).bg(selected_bg).fg(selected_fg),
-                    ]),
-                    _ => Row::new([
-                        Cell::from(checkbox),
-                        Cell::from(name),
-                        Cell::from(size),
-                        progress_cell,
-                        Cell::from(priority),
-                    ]),
-                };
+                let row = Row::new(cells);
 
                 if wanted {
                     row
@@ -186,8 +247,19 @@ impl FilesTable {
             })
             .collect();
 
+        let widths: Vec<Constraint> = columns
+            .iter()
+            .map(|column| match column {
+                Column::Checkbox => Constraint::Length(3),
+                Column::Name => Constraint::Fill(1),
+                Column::Size => Constraint::Length(10),
+                Column::Progress => Constraint::Length(bar_width as u16),
+                Column::Priority => Constraint::Length(8),
+            })
+            .collect();
+
         let block = Block::default().padding(Padding::new(1, 1, 0, 0));
-        let table = Table::new(rows, WIDTHS)
+        let table = Table::new(rows, widths)
             .header(header)
             .column_spacing(0)
             .block(block)
@@ -209,10 +281,17 @@ impl FilesTable {
 // This means the label text itself "bleeds through" the color boundary —
 // exactly like ratatui's own Gauge widget.
 //
-// Visual example (BAR_WIDTH = 20, 57%):
+// Visual example (width = 20, 57%):
 //   ████████████ 57%░░░░░   (blue bg left, dark bg right)
 
-fn progress_bar(completed: u64, total: u64, filled_bg: Color, empty_bg: Color) -> Line<'static> {
+fn progress_bar(
+    completed: u64,
+    total: u64,
+    width: usize,
+    filled_bg: Color,
+    empty_bg: Color,
+) -> Line<'static> {
+    let width = width.max(1);
     let pct = if total > 0 {
         ((completed as f64 / total as f64) * 100.0).round() as usize
     } else {
@@ -220,12 +299,12 @@ fn progress_bar(completed: u64, total: u64, filled_bg: Color, empty_bg: Color) -
     }
     .min(100);
 
-    let filled_chars = pct * BAR_WIDTH / 100;
+    let filled_chars = pct * width / 100;
 
     // Center the label inside the bar.
     let label = format!("{pct}%");
-    // Full-width string: spaces + label + spaces, exactly BAR_WIDTH chars.
-    let bar_text: String = format!("{:^width$}", label, width = BAR_WIDTH);
+    // Full-width string: spaces + label + spaces, exactly `width` chars.
+    let bar_text: String = format!("{:^width$}", label, width = width);
 
     let filled_style = Style::reset().fg(Color::White).bg(filled_bg);
     let empty_style = Style::reset().fg(Color::DarkGray).bg(empty_bg);
@@ -233,7 +312,7 @@ fn progress_bar(completed: u64, total: u64, filled_bg: Color, empty_bg: Color) -
     if filled_chars == 0 {
         // Entirely empty.
         Line::from(Span::styled(bar_text, empty_style))
-    } else if filled_chars >= BAR_WIDTH {
+    } else if filled_chars >= width {
         // Entirely filled.
         Line::from(Span::styled(bar_text, filled_style))
     } else {

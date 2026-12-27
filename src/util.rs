@@ -1,7 +1,4 @@
 use home::home_dir;
-use ratatui::layout::Constraint;
-use ratatui::layout::Direction;
-use ratatui::layout::Layout;
 use ratatui::layout::Rect;
 use std::cmp::Ordering;
 use std::fs::DirEntry;
@@ -246,24 +243,31 @@ pub fn get_conf_dir() -> PathBuf {
     config_dir.join("transent")
 }
 
-pub fn centered_rect(percent_x: u16, percent_y: u16, r: Rect) -> Rect {
-    let popup_layout = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([
-            Constraint::Percentage((100 - percent_y) / 2),
-            Constraint::Percentage(percent_y),
-            Constraint::Percentage((100 - percent_y) / 2),
-        ])
-        .split(r);
+pub fn centered_rect_fixed(width: u16, height: u16, r: Rect) -> Rect {
+    let width = width.min(r.width);
+    let height = height.min(r.height);
+    Rect {
+        x: r.x + (r.width - width) / 2,
+        y: r.y + (r.height - height) / 2,
+        width,
+        height,
+    }
+}
 
-    Layout::default()
-        .direction(Direction::Horizontal)
-        .constraints([
-            Constraint::Percentage((100 - percent_x) / 2),
-            Constraint::Percentage(percent_x),
-            Constraint::Percentage((100 - percent_x) / 2),
-        ])
-        .split(popup_layout[1])[1]
+pub fn centered_rect_bounded(
+    percent_x: u16,
+    percent_y: u16,
+    min_width: u16,
+    min_height: u16,
+    r: Rect,
+) -> Rect {
+    let width = ((r.width as u32 * percent_x as u32 / 100) as u16)
+        .max(min_width)
+        .min(r.width);
+    let height = ((r.height as u32 * percent_y as u32 / 100) as u16)
+        .max(min_height)
+        .min(r.height);
+    centered_rect_fixed(width, height, r)
 }
 
 pub fn icon_for(entry: &DirEntry) -> &'static str {

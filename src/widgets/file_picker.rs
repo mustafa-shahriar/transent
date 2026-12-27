@@ -1,6 +1,6 @@
 use crate::config::Theme;
 use crate::util::calculate_match_score;
-use crate::util::centered_rect;
+use crate::util::centered_rect_bounded;
 use crate::util::expand_path;
 use crate::util::fuzzy_match;
 use crate::util::get_entries;
@@ -14,7 +14,6 @@ use crossterm::event::KeyModifiers;
 use ratatui::Frame;
 use ratatui::layout::Alignment;
 use ratatui::layout::Constraint;
-use ratatui::layout::Constraint::Percentage;
 use ratatui::layout::Direction;
 use ratatui::layout::Layout;
 use ratatui::style::Style;
@@ -177,7 +176,7 @@ impl FilePicker {
     }
 
     pub fn render(&mut self, frame: &mut Frame, theme: &Theme) {
-        let area = centered_rect(50, 75, frame.area());
+        let area = centered_rect_bounded(55, 75, 44, 12, frame.area());
 
         let rows: Vec<Row> = self
             .entries
@@ -204,18 +203,17 @@ impl FilePicker {
             )
             .block(block);
 
-        let chunks = Layout::default()
-            .direction(Direction::Vertical)
-            .constraints(vec![Percentage(80), Percentage(20)])
-            .split(area);
-
         if self.input.is_active {
             frame.render_widget(Clear, area);
+            let chunks = Layout::default()
+                .direction(Direction::Vertical)
+                .constraints(vec![Constraint::Min(3), Constraint::Length(4)])
+                .split(area);
             frame.render_stateful_widget(table, chunks[0], &mut self.state);
             self.input.render(frame, chunks[1], theme);
         } else {
-            frame.render_widget(Clear, chunks[0]);
-            frame.render_stateful_widget(table, chunks[0], &mut self.state);
+            frame.render_widget(Clear, area);
+            frame.render_stateful_widget(table, area, &mut self.state);
         }
     }
 }

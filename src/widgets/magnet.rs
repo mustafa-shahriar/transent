@@ -6,7 +6,7 @@ use ratatui::{
 };
 use transmission_rpc::types::TorrentAddArgs;
 
-use crate::{config::Theme, util::centered_rect, widgets::input::Input};
+use crate::{config::Theme, util::centered_rect_bounded, widgets::input::Input};
 
 pub struct Magnet {
     input: Input,
@@ -19,7 +19,7 @@ impl Magnet {
         Self { input }
     }
     pub fn render(&self, frame: &mut Frame, theme: &Theme) {
-        let area = centered_rect(50, 40, frame.area());
+        let area = centered_rect_bounded(50, 40, 40, 12, frame.area());
         frame.render_widget(Clear, area);
 
         let block = Block::new()
@@ -49,4 +49,3 @@ impl Magnet {
         (!self.input.is_active, arg)
     }
 }
-

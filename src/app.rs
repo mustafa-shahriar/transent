@@ -20,8 +20,8 @@ use crossterm::event::KeyModifiers;
 use dirs::home_dir;
 use ratatui::DefaultTerminal;
 use ratatui::Frame;
+use ratatui::layout::Constraint::Fill;
 use ratatui::layout::Constraint::Length;
-use ratatui::layout::Constraint::Percentage;
 use ratatui::layout::Direction;
 use ratatui::layout::Layout;
 use ratatui::style::Style;
@@ -200,11 +200,17 @@ impl App {
     }
 
     fn render(&mut self, frame: &mut Frame) {
+        let area = frame.area();
+        let margin = if area.width >= 60 && area.height >= 16 {
+            1
+        } else {
+            0
+        };
         let chunks = Layout::default()
             .direction(Direction::Vertical)
-            .margin(1)
-            .constraints(vec![Length(3), Percentage(47), Length(3), Percentage(47)])
-            .split(frame.area());
+            .margin(margin)
+            .constraints(vec![Length(3), Fill(1), Length(3), Fill(1)])
+            .split(area);
 
         self.top_tab.render(frame, chunks[0], &self.theme);
         self.top_table.render(frame, chunks[1], &self.theme);

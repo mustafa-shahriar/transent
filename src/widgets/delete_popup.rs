@@ -8,7 +8,7 @@ use ratatui::widgets::Clear;
 use ratatui::widgets::Paragraph;
 use transmission_rpc::types::Id;
 
-use crate::{config::Theme, util::centered_rect};
+use crate::{config::Theme, util::centered_rect_fixed};
 
 pub struct DeletePopup {
     pub id: Id,
@@ -26,7 +26,13 @@ impl DeletePopup {
     }
 
     pub fn render(&mut self, frame: &mut Frame, theme: &Theme) {
-        let area = centered_rect(50, 50, frame.area());
+        let content_width = "Delete Without Data"
+            .chars()
+            .count()
+            .max("[Y]es    [N]o".chars().count())
+            .max(self.name.chars().count());
+        let width = (content_width + 4).clamp(36, 80) as u16;
+        let area = centered_rect_fixed(width, 7, frame.area());
 
         frame.render_widget(Clear, area);
 

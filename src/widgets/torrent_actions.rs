@@ -1,7 +1,7 @@
 use crate::config::Theme;
+use crate::util::centered_rect_bounded;
 use ratatui::Frame;
 use ratatui::layout::Constraint;
-use ratatui::layout::Rect;
 use ratatui::style::Modifier;
 use ratatui::style::Style;
 use ratatui::widgets::Block;
@@ -53,12 +53,7 @@ impl TorrentActions {
     }
 
     pub fn render(&mut self, frame: &mut Frame, theme: &Theme) {
-        let area = Rect {
-            x: frame.area().width / 4,
-            y: frame.area().height / 3,
-            width: frame.area().width / 2,
-            height: frame.area().height / 2,
-        };
+        let area = centered_rect_bounded(50, 50, 34, 8, frame.area());
         Clear.render(area, frame.buffer_mut());
         let rows: Vec<Row> = ACTIONS_STR
             .iter()
